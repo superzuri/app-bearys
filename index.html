@@ -1523,8 +1523,6 @@ html.dark .menu-card:hover{
 }
 
 .traffic{
-  appearance:none;
-  -webkit-appearance:none;
   display:block;
   box-sizing:border-box;
   width:12px;
@@ -1532,12 +1530,8 @@ html.dark .menu-card:hover{
   flex:0 0 12px;
   border-radius:50%;
   border:1px solid rgba(0,0,0,.16);
-  padding:0;
   background:#aaa;
-  cursor:pointer;
 }
-
-.traffic:focus-visible{outline:2px solid var(--pink2);outline-offset:3px}
 
 .traffic.green{background:var(--success)}
 .traffic.yellow{background:#e7bc51}
@@ -8462,12 +8456,11 @@ function buildInventory(){
           "product-controls";
 
 
-        const traffic=document.createElement("button");
-        traffic.type="button";
+        const traffic=document.createElement("span");
         traffic.className="traffic";
-        traffic.setAttribute("aria-pressed","false");
+        traffic.setAttribute("role","img");
         traffic.setAttribute("aria-label","Existencia sin registrar");
-        traffic.title="Toca para marcar pendiente revisar";
+        traffic.title="Estado de existencia";
 
         const input=document.createElement("input");
         input.className="quantity";
@@ -8476,7 +8469,7 @@ function buildInventory(){
         input.inputMode="decimal";
         input.min="0";
         input.step="any";
-        input.placeholder="0";
+        input.placeholder="—";
         input.value=getQuantity(name)===INVENTORY_REVIEW_PENDING?"":getQuantity(name);
         input.setAttribute("aria-label","Cantidad actual de "+name);
 
@@ -8516,37 +8509,36 @@ function buildInventory(){
           const manualOrder=Number.parseFloat(orderInput.value)>0;
           traffic.className="traffic";
           traffic.classList.toggle("has-manual-order",manualOrder);
-          traffic.setAttribute("aria-pressed",String(pending));
           reviewButton.classList.toggle("is-pending",pending);
           reviewButton.setAttribute("aria-pressed",String(pending));
           reviewButton.textContent=pending?"Pendiente revisar":"Marcar para revisar";
           reviewButton.setAttribute("aria-label",(pending?"Quitar pendiente revisar: ":"Marcar pendiente revisar: ")+name);
           if(pending){
             traffic.classList.add("purple");
-            traffic.setAttribute("aria-label","Pendiente revisar. Toca para cambiar el estado de "+name);
+            traffic.setAttribute("aria-label","Pendiente revisar: "+name);
             traffic.title="Pendiente revisar";
             return;
           }
           const orderDescription=manualOrder?" Pedido manual: "+formatNumber(Number.parseFloat(orderInput.value))+".":"";
           traffic.title=(value?"Nivel de existencia":"Sin existencia registrada")+(manualOrder?" · Pedido manual: "+formatNumber(Number.parseFloat(orderInput.value)):"");
           if(value===""){
-            traffic.setAttribute("aria-label","Existencia sin registrar."+orderDescription+" Toca para marcar pendiente revisar de "+name);
+            traffic.setAttribute("aria-label","Existencia sin registrar: "+name+"."+orderDescription);
             return;
           }
           const number=parseFloat(value);
           if(!Number.isFinite(number)){
-            traffic.setAttribute("aria-label","Cantidad de existencia no válida."+orderDescription+" Toca para marcar pendiente revisar de "+name);
+            traffic.setAttribute("aria-label","Cantidad de existencia no válida: "+name+"."+orderDescription);
             return;
           }
           if(number>=target){
             traffic.classList.add("green");
-            traffic.setAttribute("aria-label","Existencia suficiente."+orderDescription+" Toca para marcar pendiente revisar de "+name);
+            traffic.setAttribute("aria-label","Existencia suficiente: "+name+"."+orderDescription);
           }else if(number>=target*0.5){
             traffic.classList.add("yellow");
-            traffic.setAttribute("aria-label","Existencia baja."+orderDescription+" Toca para marcar pendiente revisar de "+name);
+            traffic.setAttribute("aria-label","Existencia baja: "+name+"."+orderDescription);
           }else{
             traffic.classList.add("red");
-            traffic.setAttribute("aria-label","Existencia urgente."+orderDescription+" Toca para marcar pendiente revisar de "+name);
+            traffic.setAttribute("aria-label","Existencia urgente: "+name+"."+orderDescription);
           }
         }
         function toggleReviewState(){
@@ -8587,7 +8579,6 @@ function buildInventory(){
         });
 
         reviewButton.addEventListener("click",toggleReviewState);
-        traffic.addEventListener("click",toggleReviewState);
 
         updateTraffic();
         controls.appendChild(traffic);
