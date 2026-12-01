@@ -1344,7 +1344,7 @@ html.dark .menu-card:hover{
   display:grid;
 
   grid-template-columns:
-    repeat(4,minmax(0,1fr));
+    repeat(3,minmax(0,1fr));
 
   gap:7px;
 
@@ -1403,8 +1403,8 @@ html.dark .menu-card:hover{
   top:var(--inventory-search-sticky-top,calc(var(--safe-top) + 88px));
   z-index:950;
   margin:0 0 12px;
-  padding:6px 0;
-  background:var(--bg);
+  padding:0 0 6px;
+  background:transparent;
 }
 
 .inventory-search-sticky .inventory-search{margin:0}
@@ -1536,8 +1536,7 @@ html.dark .menu-card:hover{
 .traffic.green{background:var(--success)}
 .traffic.yellow{background:#e7bc51}
 .traffic.red{background:var(--danger)}
-.traffic.purple{background:#9b59b6}
-.traffic.has-manual-order{box-shadow:0 0 0 2px rgba(155,89,182,.32)}
+.traffic.has-manual-order{box-shadow:0 0 0 2px rgba(255,121,173,.38)}
 
 .inventory-amount-field{
   display:grid;
@@ -1565,26 +1564,8 @@ html.dark .menu-card:hover{
 }
 
 .inventory-amount-field input:focus{border-color:var(--pink)}
+.inventory-amount-field input:disabled{opacity:.58;background:var(--bg2);cursor:not-allowed}
 .inventory-amount-field input::placeholder{color:var(--muted);font-size:10px}
-.inventory-review-toggle{
-  min-height:35px;
-  padding:6px 8px;
-  border:1px solid var(--border);
-  border-radius:11px;
-  background:var(--bg2);
-  color:var(--muted);
-  font:inherit;
-  font-size:9px;
-  font-weight:850;
-  cursor:pointer;
-}
-.inventory-review-toggle.is-pending{
-  border-color:#9b59b6;
-  background:rgba(155,89,182,.13);
-  color:#8e44ad;
-}
-.inventory-review-toggle:focus-visible{outline:2px solid #9b59b6;outline-offset:2px}
-
 .quantity{
 
   width:72px;
@@ -1613,9 +1594,8 @@ html.dark .menu-card:hover{
 
 @media(max-width:620px){
   .product-row{align-items:stretch;flex-direction:column;gap:8px}
-  .product-controls{display:grid;width:100%;grid-template-columns:12px auto minmax(0,1fr) minmax(0,1fr);gap:7px;align-items:center}
+  .product-controls{display:grid;width:100%;grid-template-columns:12px minmax(0,1fr) minmax(0,1fr);gap:7px;align-items:center}
   .inventory-amount-field{width:100%}
-  .inventory-review-toggle{max-width:112px;white-space:normal;line-height:1.2}
   .traffic{align-self:center}
 }
 
@@ -4281,11 +4261,6 @@ html.dark .bearys-splash-theme{background:var(--bg,#171216);color:var(--text,#ff
 
       </div>
 
-      <div class="inv-stat">
-        <b id="statReview">0</b>
-        <small>Por revisar</small>
-      </div>
-
     </div>
 
   </div>
@@ -4779,7 +4754,7 @@ html.dark .bearys-splash-theme{background:var(--bg,#171216);color:var(--text,#ff
       <div class="recipe-quiz-heading">
         <div>
           <h2>Elige tu examen</h2>
-          <p>Las preguntas usan únicamente ingredientes, categorías e indicaciones del recetario.</p>
+          <p>Todas las preguntas son de cantidades y usan únicamente medidas escritas en las recetas.</p>
         </div>
       </div>
       <div class="recipe-quiz-tiers" id="recipeQuizTiers" role="radiogroup" aria-label="Dificultad del examen"></div>
@@ -5707,16 +5682,18 @@ function refreshSharedUIForKey(key,changeEvent=null){
           if(orderInput&&!(document.activeElement===orderInput&&orderInput.__inventoryOrderDirty))orderInput.value=localStorage.getItem(key)??"";
         }
       }else if(!pendingInventoryValues.has(product.nombre)){
-        inventoryCache.set(product.nombre,localStorage.getItem(key)??"");
+        const storedQuantity=localStorage.getItem(key);
+        if(storedQuantity===INVENTORY_REVIEW_PENDING)saveQuantity(product.nombre,"",true);
+        else inventoryCache.set(product.nombre,storedQuantity??"");
       }
       if(appInitialized&&document.getElementById("inventoryPage")?.classList.contains("active")){
         const input=[...document.querySelectorAll("#inventoryAreas input.quantity")].find(field=>field.dataset.inventoryKey===inventoryKey(product.nombre));
         if(input&&product&&!isOrderQuantity&&!(document.activeElement===input&&input.__inventoryDirty)){
-          input.value=inventoryCache.get(product.nombre)===INVENTORY_REVIEW_PENDING?"":(inventoryCache.get(product.nombre)??"");
+          input.value=inventoryCache.get(product.nombre)??"";
           input.__updateInventoryTraffic?.();
           if(changeEvent&&changeEvent.oldValue!==changeEvent.newValue)flashInventoryProductRow(input.closest(".product-row"));
         }
-        if(isOrderQuantity&&changeEvent&&changeEvent.oldValue!==changeEvent.newValue&&input)flashInventoryProductRow(input.closest(".product-row"));
+        if(isOrderQuantity&&input){input.__updateInventoryTraffic?.();if(changeEvent&&changeEvent.oldValue!==changeEvent.newValue)flashInventoryProductRow(input.closest(".product-row"))}
         updateInventoryStats();renderInventoryOrder();
       }
     }
@@ -8126,17 +8103,15 @@ function flashInventoryProductRow(row){
 }
 
 function getQuantity(name){
-
-  if(inventoryCache.has(name)){
-    return inventoryCache.get(name);
+  if(inventoryCache.has(name))return inventoryCache.get(name);
+  const stored=localStorage.getItem(inventoryKey(name));
+  if(stored===INVENTORY_REVIEW_PENDING){
+    saveQuantity(name,"",true);
+    return "";
   }
-
-  const stored = localStorage.getItem(inventoryKey(name));
-  const value = stored===null ? "" : stored;
-
+  const value=stored===null?"":stored;
   inventoryCache.set(name,value);
   return value;
-
 }
 
 
@@ -8282,12 +8257,12 @@ window.addEventListener("storage",event=>{
   if(event.key.endsWith("_orderQuantity")){
     const product=products.find(item=>inventoryOrderQuantityKey(item.nombre)===event.key);
     const input=product?[...document.querySelectorAll("#inventoryAreas input.inventory-order-quantity")].find(field=>field.dataset.inventoryOrderKey===event.key):null;
-    if(product&&input&&!pendingInventoryOrderValues.has(product.nombre)&&!(document.activeElement===input&&input.__inventoryOrderDirty))input.value=event.newValue??"";
+    if(product&&input&&!pendingInventoryOrderValues.has(product.nombre)&&!(document.activeElement===input&&input.__inventoryOrderDirty)){input.value=event.newValue??"";const stockInput=[...document.querySelectorAll("#inventoryAreas input.quantity")].find(field=>field.dataset.inventoryKey===inventoryKey(product.nombre));stockInput?.__updateInventoryTraffic?.()}
     return;
   }
   const product=products.find(item=>inventoryKey(item.nombre)===event.key);
   if(product){
-    if(!pendingInventoryValues.has(product.nombre))inventoryCache.set(product.nombre,event.newValue===null?"":event.newValue);
+    if(!pendingInventoryValues.has(product.nombre)){if(event.newValue===INVENTORY_REVIEW_PENDING){saveQuantity(product.nombre,"",true)}else inventoryCache.set(product.nombre,event.newValue===null?"":event.newValue)}
     updateInventoryStats();
     const input=[...document.querySelectorAll("#inventoryAreas input.quantity")].find(field=>field.dataset.inventoryKey===event.key);
     if(input&&!(document.activeElement===input&&input.__inventoryDirty)){
@@ -8470,7 +8445,7 @@ function buildInventory(){
         input.min="0";
         input.step="any";
         input.placeholder="—";
-        input.value=getQuantity(name)===INVENTORY_REVIEW_PENDING?"":getQuantity(name);
+        input.value=getQuantity(name);
         input.setAttribute("aria-label","Cantidad actual de "+name);
 
         const stockField=document.createElement("label");
@@ -8497,28 +8472,17 @@ function buildInventory(){
         orderField.appendChild(orderLabel);
         orderField.appendChild(orderInput);
 
-        const reviewButton=document.createElement("button");
-        reviewButton.type="button";
-        reviewButton.className="inventory-review-toggle";
-        reviewButton.setAttribute("aria-label","Marcar pendiente revisar: "+name);
-        reviewButton.setAttribute("aria-pressed","false");
-
         function updateTraffic(){
-          const pending=getQuantity(name)===INVENTORY_REVIEW_PENDING;
           const value=input.value.trim();
           const manualOrder=Number.parseFloat(orderInput.value)>0;
+          const hasPedido=orderInput.value.trim()!=="";
+          const hasTengo=value!=="";
+          input.disabled=hasPedido;
+          orderInput.disabled=hasTengo&&!hasPedido;
+          input.setAttribute("aria-disabled",String(input.disabled));
+          orderInput.setAttribute("aria-disabled",String(orderInput.disabled));
           traffic.className="traffic";
           traffic.classList.toggle("has-manual-order",manualOrder);
-          reviewButton.classList.toggle("is-pending",pending);
-          reviewButton.setAttribute("aria-pressed",String(pending));
-          reviewButton.textContent=pending?"Pendiente revisar":"Marcar para revisar";
-          reviewButton.setAttribute("aria-label",(pending?"Quitar pendiente revisar: ":"Marcar pendiente revisar: ")+name);
-          if(pending){
-            traffic.classList.add("purple");
-            traffic.setAttribute("aria-label","Pendiente revisar: "+name);
-            traffic.title="Pendiente revisar";
-            return;
-          }
           const orderDescription=manualOrder?" Pedido manual: "+formatNumber(Number.parseFloat(orderInput.value))+".":"";
           traffic.title=(value?"Nivel de existencia":"Sin existencia registrada")+(manualOrder?" · Pedido manual: "+formatNumber(Number.parseFloat(orderInput.value)):"");
           if(value===""){
@@ -8540,15 +8504,6 @@ function buildInventory(){
             traffic.classList.add("red");
             traffic.setAttribute("aria-label","Existencia urgente: "+name+"."+orderDescription);
           }
-        }
-        function toggleReviewState(){
-          const pending=getQuantity(name)===INVENTORY_REVIEW_PENDING;
-          saveQuantity(name,pending?"":INVENTORY_REVIEW_PENDING,true);
-          input.value="";
-          input.__inventoryDirty=false;
-          updateTraffic();
-          updateInventoryStats();
-          renderInventoryOrder();
         }
         input.__updateInventoryTraffic=updateTraffic;
         input.__updateInventoryRow=updateTraffic;
@@ -8578,11 +8533,8 @@ function buildInventory(){
           updateTraffic();
         });
 
-        reviewButton.addEventListener("click",toggleReviewState);
-
         updateTraffic();
         controls.appendChild(traffic);
-        controls.appendChild(reviewButton);
         controls.appendChild(orderField);
         controls.appendChild(stockField);
 
@@ -8623,8 +8575,6 @@ function updateInventoryStats(){
 
   let low=0;
 
-  let review=0;
-
   let answered=0;
 
 
@@ -8634,12 +8584,6 @@ function updateInventoryStats(){
       getQuantity(
         product.nombre
       );
-
-
-    if(value===INVENTORY_REVIEW_PENDING){
-      review++;
-      return;
-    }
 
     if(value!==""){
 
@@ -8698,8 +8642,6 @@ function updateInventoryStats(){
       "statLow"
     )
     .textContent=low;
-
-  document.getElementById("statReview").textContent=review;
 
   document
     .getElementById(
@@ -8886,8 +8828,9 @@ function cancelInventoryProductJump(){
 }
 
 function inventoryOrderText(items,title){
-  if(items.length===0)return title+"\n\n"+(title==="URGENTES"?"No hay faltantes urgentes. 🧸☕":"No hay productos pendientes. 🧸");
-  return items.map(item=>item.name+": "+formatNumber(item.amount)).join("\n");
+  const heading=title==="URGENTES"?"URGENTES 🚨":title;
+  if(items.length===0)return heading+"\n\n"+(title==="URGENTES"?"No hay faltantes urgentes. 🧸☕":"No hay productos pendientes. 🧸");
+  return heading+"\n\n"+items.map(item=>item.name+": "+formatNumber(item.amount)).join("\n");
 }
 
 function generateInventoryList(){
@@ -8899,8 +8842,7 @@ function generateInventoryList(){
   products.forEach(product=>{
     const rawOrder=getOrderQuantity(product.nombre).trim();
     const value=getQuantity(product.nombre);
-    const reviewPending=value===INVENTORY_REVIEW_PENDING;
-    if(value!==""&&!reviewPending&&Number.isFinite(parseFloat(value)))answered++;
+    if(value!==""&&Number.isFinite(parseFloat(value)))answered++;
 
     if(rawOrder!==""){
       hasExplicitQuantity=true;
@@ -8908,7 +8850,7 @@ function generateInventoryList(){
       if(Number.isFinite(exact)&&exact>0)missing.push({name:product.nombre,amount:exact,amountMode:"exact",received:false});
       return;
     }
-    if(value===""||reviewPending)return;
+    if(value==="")return;
     const number=parseFloat(value);
     if(!Number.isFinite(number))return;
     const difference=product.objetivo-number;
@@ -8934,17 +8876,13 @@ function generateInventoryList(){
   const existing=readInventoryOrder();
   const pendingExisting=existing?existing.items.filter(item=>!item.received).length:0;
   const hasOpenItems=existing&&(!existing.finalized||pendingExisting>0);
-  const reviewCount=products.filter(product=>getQuantity(product.nombre)===INVENTORY_REVIEW_PENDING).length;
   if(missing.length===0){
-    const remaining=products.length-answered-reviewCount;
+    const remaining=products.length-answered;
     let noNeedsMessage=hasExplicitQuantity
       ? "No hay cantidades por pedir; los valores exactos indicados se respetaron."
-      : remaining===0&&reviewCount===0
+      : remaining===0
         ? "No hacen falta productos urgentes. 🧸☕"
-        : remaining===0
-          ? "No se encontraron faltantes urgentes entre los "+answered+" productos con existencia registrada."
-          : "No se encontraron urgentes entre los "+answered+" productos revisados; faltan "+remaining+" por contar.";
-    if(reviewCount)noNeedsMessage+=reviewCount===1?" 1 producto quedó pendiente de revisar.":" "+reviewCount+" productos quedaron pendientes de revisar.";
+        : "No se encontraron urgentes entre los "+answered+" productos revisados; faltan "+remaining+" por contar.";
     if(hasOpenItems){
       const prompt=pendingExisting>0
         ? "No se encontraron urgentes nuevos, pero hay "+pendingExisting+" productos pendientes en la lista anterior. ¿Quieres borrarla también?"
@@ -10360,8 +10298,15 @@ function setupRecipeBook(){
   setupRecipeQuiz();
 }
 
-const recipeQuizMinimumQuestionCount=1;
-const recipeQuizEntries=recipeGroups.flatMap(group=>group.recipes.map(recipe=>({group,recipe})));
+const recipeQuizMinimumQuestionCount=10;
+const recipeQuizGroupedNames={
+  "Frappes de matcha, chai, taro y chai mango":["Frappe de matcha con leche vegetal","Frappe de chai con leche vegetal","Frappe de taro con leche vegetal","Frappe de chai mango con leche vegetal"],
+  "Chai, Chai M, Chocolate y Taro calientes":["Chai caliente con leche vegetal","Chai M caliente con leche vegetal","Chocolate caliente con leche vegetal","Taro caliente con leche vegetal"]
+};
+const recipeQuizEntries=recipeGroups.flatMap(group=>group.recipes.flatMap(recipe=>{
+  const names=recipeQuizGroupedNames[recipe.name]||[recipe.name];
+  return names.map(name=>({group,recipe:{...recipe,name}}));
+}));
 const recipeQuizUnique=(values)=>[...new Set(values)];
 function recipeQuizShuffle(values){
   const shuffled=values.slice();
@@ -10372,102 +10317,68 @@ function recipeQuizShuffle(values){
   return shuffled;
 }
 function recipeQuizSample(values,count){return recipeQuizShuffle(values).slice(0,count)}
+function recipeQuizSampleDistinctAnswers(values,count){
+  const shuffled=recipeQuizShuffle(values);
+  const selected=[];
+  const seen=new Set();
+  shuffled.forEach(question=>{
+    if(selected.length>=count||seen.has(question.correct))return;
+    seen.add(question.correct);
+    selected.push(question);
+  });
+  if(selected.length<count){
+    shuffled.forEach(question=>{
+      if(selected.length<count&&!selected.includes(question))selected.push(question);
+    });
+  }
+  return selected;
+}
+function recipeQuizHasQuantity(item){
+  return /(?:\d|[¼½¾⅓⅔])/.test(item)
+    || /\bcarga\s+(?:sencilla|doble)\b/i.test(item)
+    || /\buna?\s+pieza\b/i.test(item);
+}
 function recipeQuizMakePools(){
-  const categoryTitles=recipeQuizUnique(recipeGroups.map(group=>group.title));
-  const allNames=recipeQuizUnique(recipeQuizEntries.map(entry=>entry.recipe.name));
-  const formulaCounts=new Map();
-  recipeQuizEntries.forEach(entry=>{
-    const signature=JSON.stringify(entry.recipe.items);
-    formulaCounts.set(signature,(formulaCounts.get(signature)||0)+1);
-  });
-  const uniqueFormulaEntries=recipeQuizEntries.filter(entry=>formulaCounts.get(JSON.stringify(entry.recipe.items))===1);
-  const quantityFacts=recipeQuizEntries.flatMap(entry=>entry.recipe.items
-    .filter(item=>/(?:\d|[¼½¾⅓⅔])/.test(item))
-    .map(item=>{
-      const subject=item.replace(/^\s*(?:\d+(?:[.,]\d+)?\s*[¼½¾⅓⅔]?|[¼½¾⅓⅔])\s*/,"").match(/\b(?:de|del)\s+(.+)$/i)?.[1]||item;
-      return {entry,item,subject,topic:/polvo|matcha|taro|chai/i.test(item)?"polvo":/leche/i.test(item)?"leche":/agua/i.test(item)?"agua":/hielo/i.test(item)?"hielo":"otros"};
-    }));
-  const topicLabels={polvo:"el polvo",leche:"la leche",agua:"el agua",hielo:"el hielo",otros:"el ingrediente"};
-  const quantityQuestion=(fact,withNote=false)=>{
-    const topic=topicLabels[fact.topic]||topicLabels.otros;
-    let distractors=recipeQuizUnique(quantityFacts.filter(candidate=>candidate.topic===fact.topic&&candidate.item!==fact.item).map(candidate=>candidate.item));
-    if(distractors.length<3)distractors=recipeQuizUnique(quantityFacts.filter(candidate=>candidate.item!==fact.item).map(candidate=>candidate.item));
-    const choices=recipeQuizShuffle([fact.item,...recipeQuizSample(distractors,3)]);
-    const note=withNote&&fact.entry.recipe.note?"Indicación de preparación: "+fact.entry.recipe.note+"\n":"";
+  const recipeFacts=recipeQuizEntries.map(entry=>{
+    const amounts=entry.recipe.items.filter(recipeQuizHasQuantity).map(item=>item.split(":")[0].trim());
+    return {entry,amounts,formula:amounts.join(" · ")};
+  }).filter(fact=>fact.amounts.length>0);
+  const allFormulas=recipeQuizUnique(recipeFacts.map(fact=>fact.formula));
+  const questions=recipeFacts.map(fact=>{
+    let distractors=recipeQuizUnique(recipeFacts
+      .filter(candidate=>candidate.formula!==fact.formula&&candidate.amounts.length===fact.amounts.length)
+      .map(candidate=>candidate.formula));
+    if(distractors.length<3)distractors=allFormulas.filter(formula=>formula!==fact.formula);
+    const choices=recipeQuizShuffle([fact.formula,...recipeQuizSample(distractors,3)]);
+    const displayName=fact.entry.group.id==="calientes"?fact.entry.recipe.name+" caliente":fact.entry.recipe.name;
     return {
-      prompt:"En la receta de «"+fact.entry.recipe.name+"», ¿qué cantidad indica el recetario para "+(fact.topic==="otros"?"«"+fact.subject+"»":topic)+"?",
-      detail:note+"Elige la medida tal como aparece escrita.",
-      correct:fact.item,
+      quantityCount:fact.amounts.length,
+      prompt:"¿Qué cantidades de ingredientes indica el recetario para «"+displayName+"»?",
+      detail:"",
+      correct:fact.formula,
       choices,
-      feedback:"La receta de «"+fact.entry.recipe.name+"» indica: "+fact.item+"."
+      feedback:"El recetario indica para «"+displayName+"»: "+fact.formula+"."
     };
-  };
-  const easy=recipeQuizEntries.flatMap(entry=>[
-    {
-      prompt:"¿En qué sección del recetario aparece "+entry.recipe.name+"?",
-      detail:"",
-      correct:entry.group.title,
-      choices:recipeQuizShuffle([entry.group.title,...recipeQuizSample(categoryTitles.filter(title=>title!==entry.group.title),3)]),
-      feedback:"Esta receta aparece en la sección «"+entry.group.title+"»."
-    },
-    {
-      prompt:"¿Cuál de estas bebidas pertenece a «"+entry.group.title+"»?",
-      detail:"",
-      correct:entry.recipe.name,
-      choices:recipeQuizShuffle([entry.recipe.name,...recipeQuizSample(allNames.filter(name=>recipeQuizEntries.find(candidate=>candidate.recipe.name===name)?.group.title!==entry.group.title),3)]),
-      feedback:entry.recipe.name+" aparece en la sección «"+entry.group.title+"»."
-    }
-  ]);
-  const medium=quantityFacts.map(fact=>quantityQuestion(fact)).filter(question=>question.choices.length===4);
-  const formulaQuestions=uniqueFormulaEntries.map(entry=>{
-    const formula=entry.recipe.items.join(" · ");
-    return {
-      prompt:"¿Qué bebida corresponde a esta fórmula completa?",
-      detail:formula,
-      correct:entry.recipe.name,
-      choices:[entry.recipe.name,...recipeQuizSample(allNames.filter(name=>name!==entry.recipe.name),3)],
-      feedback:"La fórmula corresponde a "+entry.recipe.name+"."
-    };
-  });
-  const pairedRecipes=recipeQuizEntries.map(entry=>({
-    entry,
-    amounts:entry.recipe.items.filter(item=>/(?:\d|[¼½¾⅓⅔])/.test(item)).slice(0,2)
-  })).filter(item=>item.amounts.length===2);
-  const pairCounts=new Map();
-  pairedRecipes.forEach(item=>{
-    const signature=item.amounts.join(" · ");
-    pairCounts.set(signature,(pairCounts.get(signature)||0)+1);
-  });
-  const uniquePairs=pairedRecipes.filter(item=>pairCounts.get(item.amounts.join(" · "))===1);
-  const pairCandidates=recipeQuizUnique(uniquePairs.map(item=>item.amounts.join(" · ")));
-  const pairQuestion=(item,withNote=false)=>{
-    const correct=item.amounts.join(" · ");
-    const note=withNote&&item.entry.recipe.note?"Indicación de preparación: "+item.entry.recipe.note+"\n":"";
-    return {
-      prompt:"¿Qué par de cantidades aparece en la receta de «"+item.entry.recipe.name+"»?",
-      detail:note+"Las dos medidas deben coincidir con el recetario.",
-      correct,
-      choices:recipeQuizShuffle([correct,...recipeQuizSample(pairCandidates.filter(candidate=>candidate!==correct),3)]),
-      feedback:"La receta de «"+item.entry.recipe.name+"» incluye: "+correct+"."
-    };
-  };
-  const pairQuestions=uniquePairs.map(pairQuestion).filter(question=>question.choices.length===4);
-  const difficult=formulaQuestions.concat(pairQuestions);
-  const extreme=quantityFacts.filter(fact=>fact.entry.recipe.note).map(fact=>quantityQuestion(fact,true))
-    .concat(uniquePairs.filter(item=>item.entry.recipe.note).map(item=>pairQuestion(item,true)))
-    .filter(question=>question.choices.length===4);
-  const complete=medium.concat(formulaQuestions,pairQuestions);
+  }).filter(question=>question.choices.length===4);
+  const twoAmountQuestions=questions.filter(question=>question.quantityCount===2);
+  const threeAmountQuestions=questions.filter(question=>question.quantityCount===3);
+  const fourOrMoreQuestions=questions.filter(question=>question.quantityCount>=4);
+  const easy=recipeQuizSampleDistinctAnswers(recipeQuizShuffle(twoAmountQuestions).concat(recipeQuizShuffle(threeAmountQuestions)),10);
+  const medium=recipeQuizSampleDistinctAnswers(threeAmountQuestions,15);
+  const difficult=recipeQuizSampleDistinctAnswers(recipeQuizShuffle(fourOrMoreQuestions).concat(recipeQuizShuffle(threeAmountQuestions)),25);
+  const extreme=recipeQuizSampleDistinctAnswers(questions,40);
+  const complete=questions;
   return {easy,medium,difficult,extreme,complete};
 }
 let recipeQuizPools=null;
 let recipeQuizSelectedDifficulty="";
 let activeRecipeQuiz=null;
 const recipeQuizLevels=[
-  {id:"easy",title:"Fácil",description:"Reconoce las secciones y las bebidas."},
-  {id:"medium",title:"Medio",description:"Practica cantidades exactas de polvos, leche, agua, hielo y más."},
-  {id:"difficult",title:"Difícil",description:"Recuerda fórmulas completas y combina dos cantidades de cada receta."},
-  {id:"extreme",title:"Extremo",description:"Combina medidas con indicaciones especiales de preparación."},
-  {id:"complete",title:"Todo el recetario completo",description:"Todas las cantidades, fórmulas y combinaciones registradas."}
+  {id:"easy",title:"Fácil",description:"Fórmulas cortas, de 2 a 3 cantidades."},
+  {id:"medium",title:"Medio",description:"Fórmulas con 3 cantidades."},
+  {id:"difficult",title:"Difícil",description:"Fórmulas largas, de 3 a 6 cantidades."},
+  {id:"extreme",title:"Extremo",description:"40 fórmulas variadas de distintas bebidas."},
+  {id:"complete",title:"Todo el recetario completo",description:"Una pregunta por cada bebida o variante del recetario."}
 ];
 function setupRecipeQuiz(){
   recipeQuizPools=recipeQuizMakePools();
@@ -10476,7 +10387,7 @@ function setupRecipeQuiz(){
   tiers.innerHTML=recipeQuizLevels.map(level=>{
     const pool=recipeQuizPools[level.id]||[];
     const enough=pool.length>=recipeQuizMinimumQuestionCount;
-    const questionLabel=pool.length+" preguntas basadas en el recetario";
+    const questionLabel=pool.length+" preguntas de cantidades";
     const availability=enough?questionLabel:"No hay datos suficientes para crear preguntas de este nivel.";
     return '<label class="recipe-quiz-tier'+(enough?"":" is-disabled")+'"><input type="radio" name="recipeQuizDifficulty" value="'+level.id+'"'+(enough?"":" disabled")+'><span class="recipe-quiz-tier-copy"><strong>'+recipeText(level.title)+"</strong><small>"+recipeText(level.description)+" "+recipeText(availability)+"</small></span></label>";
   }).join("");
@@ -10497,14 +10408,14 @@ function updateRecipeQuizStartState(){
   const count=pool.length;
   const canStart=!!level&&pool.length>=recipeQuizMinimumQuestionCount;
   start.disabled=!canStart;
-  if(!level){note.textContent="Selecciona un nivel para ver cuántas preguntas pueden generarse con los datos actuales.";return}
+  if(!level){note.textContent="Selecciona un nivel para ver cuántas preguntas tendrá.";return}
   if(!canStart){
     note.textContent="No hay preguntas respaldadas por los datos actuales del recetario.";
     return;
   }
   note.textContent=recipeQuizSelectedDifficulty==="complete"
-    ?"Este examen completo contiene "+count+" preguntas: todas las cantidades y fórmulas únicas registradas."
-    :"Este examen contiene las "+count+" preguntas disponibles para este nivel, basadas en el recetario.";
+    ?"Este examen contiene "+count+" preguntas de cantidades, una para cada bebida o variante del recetario."
+    :"Este examen contiene "+count+" preguntas de cantidades tomadas de las recetas.";
 }
 function setRecipeQuizView(view){
   document.getElementById("recipeQuizSelection").hidden=view!=="selection";
