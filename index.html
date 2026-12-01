@@ -8887,7 +8887,7 @@ function cancelInventoryProductJump(){
 
 function inventoryOrderText(items,title){
   if(items.length===0)return title+"\n\n"+(title==="URGENTES"?"No hay faltantes urgentes. 🧸☕":"No hay productos pendientes. 🧸");
-  return title+"\n\n"+items.map(item=>item.name+": "+(item.amountMode==="exact"?"Pedir ":"Faltan ")+formatNumber(item.amount)).join("\n");
+  return items.map(item=>item.name+": "+formatNumber(item.amount)).join("\n");
 }
 
 function generateInventoryList(){
